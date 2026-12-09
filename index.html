@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>TP3 - Déchets par département</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+</head>
+<body>
+  <div style="margin: 1.5rem 0;">
+    <label for="slider">Année : <span id="annee-label">2009</span></label><br>
+    <input id="slider" type="range" value="0" min="0" max="6" step="1" style="width: 280px;">
+  </div>
+
+  <svg id="carte" width="800" height="700"></svg>
+  <div id="tooltip" style="position:absolute; opacity:0; pointer-events:none; background:white; border:1px solid #666; padding:4px 8px;"></div>
+
+  <script>
+    const width = 800, height = 700;
+    const svg = d3.select("#carte");
+    const tooltip = d3.select("#tooltip");
+
+    const projection = d3.geoConicConformal()
+      .center([2.454071, 46.279229])
+      .scale(2800)
+      .translate([width / 2, height / 2]);
+    const path = d3.geoPath().projection(projection);
+
+    const color = d3.scaleSequential(d3.interpolateBlues);
+
+    const url = "https://raw.githubusercontent.com/gregoiredavid/france-geojson/master/departements-version-simplifiee.geojson";
+
+    const annees = ["2009", "2011", "2013", "2015", "2017", "2019", "2021"];
+    let anneeChoisie = "2009";
+    let json;
+
+    function drawMap(annee) {
+      anneeChoisie = annee;
+      svg.selectAll("path")
+        .data(json.features)
+        .join("path")
+        .transition()
+        .duration(400)
+        .style("fill", function(d) {
+          const val = d.properties.valeursParAnnee[annee];
+          return val ? color(val) : "#eee";
+        });
+    }
+
+    d3.csv("dechets.csv").then(function(data) {
+      const filtre = data.filter(function(row) {
+        return row.L_TYP_REG_DECHET === "DEEE";
+      });
+
+      color.domain(d3.extent(filtre, function(row) {
+        return parseFloat(row.TONNAGE_T.replace(",", "."));
+      }));
+
+      d3.json(url).then(function(geo) {
+        json = geo;
+
+        json.features.forEach(function(dept) {
+          dept.properties.valeursParAnnee = {};
+          filtre.filter(function(row) {
+            return row.C_DEPT === dept.properties.code;
+          }).forEach(function(row) {
+            dept.properties.valeursParAnnee[row.ANNEE] = parseFloat(row.TONNAGE_T.replace(",", "."));
+          });
+        });
+
+        svg.selectAll("path")
+          .data(json.features)
+          .join("path")
+          .attr("d", path)
+          .attr("stroke", "#666")
+          .on("mouseover", function(event, d) {
+            tooltip.style("opacity", 1)
+                   .html("<strong>" + d.properties.nom + "</strong> : " +
+                         d.properties.valeursParAnnee[anneeChoisie] + " t");
+          })
+          .on("mousemove", function(event) {
+            tooltip.style("left", (event.pageX + 10) + "px")
+                   .style("top", (event.pageY - 15) + "px");
+          })
+          .on("mouseout", function() {
+            tooltip.style("opacity", 0);
+          });
+
+        drawMap(anneeChoisie);
+      });
+    });
+
+    d3.select("#slider").on("input", function() {
+      const annee = annees[this.value];
+      d3.select("#annee-label").text(annee);
+      drawMap(annee);
+    });
+  </script>
+</body>
+</html>
